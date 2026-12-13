@@ -69,8 +69,9 @@ pub struct Args {
     pub repository_cone_patterns: Option<Vec<String>>,
 
     /// Directory in which the generated snippet files be will output to. This is required unless
-    /// `targets` is provided. Generated snippets will be rendered with the default template
-    #[arg(short, long, value_name = "DIR", required_unless_present = "targets")]
+    /// `targets` is provided, here or in the config file. Generated snippets will be rendered with
+    /// the default template
+    #[arg(short, long, value_name = "DIR")]
     pub output_dir: Option<String>,
 
     /// Extension for generated files written to the output directory.
@@ -79,13 +80,9 @@ pub struct Args {
     pub output_extension: Option<String>,
 
     /// List of glob patters, separated by spaces, that contain the files to be spliced
-    /// with the code snippets.
-    #[arg(
-        short = 'T',
-        long,
-        required_unless_present = "output_dir",
-        value_delimiter = ' '
-    )]
+    /// with the code snippets. This is required unless `output_dir` is provided, here or in the
+    /// config file.
+    #[arg(short = 'T', long, value_delimiter = ' ')]
     pub targets: Vec<String>,
 
     /// List of glob patterns, separated by space, to look for snippets. Not applicable for
@@ -320,7 +317,9 @@ pub fn extract(snippext_settings: SnippextSettings) -> SnippextResult<()> {
 
         match snippext_settings.missing_snippets_behavior {
             MissingSnippetsBehavior::Fail => {
-                return Err(SnippextError::MissingSnippetsError(missing_snippets));
+                if !missing_snippets.is_empty() {
+                    return Err(SnippextError::MissingSnippetsError(missing_snippets));
+                }
             }
             MissingSnippetsBehavior::Warn => {
                 for missing_snippet in missing_snippets {
@@ -860,11 +859,18 @@ fn process_target_file(
     let extension = files::extension_from_path(target);
     let snippet_comments = cache.get(extension);
 
-    let f = File::open(target)?;
-    let reader = BufReader::new(f);
-    for line in reader.lines() {
+    // Written back with the line ending it uses and its final newline, if it had one, so an
+    // extract that changes no snippet leaves the file byte-for-byte the same.
+    let content = fs::read_to_string(target)?;
+    let line_ending = if content.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let ends_with_newline = content.ends_with('\n');
+    for line in content.lines() {
         line_number += 1;
-        let line = line?;
+        let line = line.to_string();
         let current_line = line.trim();
 
         if in_current_snippet.is_some() {
@@ -922,7 +928,11 @@ fn process_target_file(
     }
 
     if updated {
-        fs::write(target, new_file_lines.join("\n"))?;
+        let mut new_content = new_file_lines.join(line_ending);
+        if ends_with_newline {
+            new_content.push_str(line_ending);
+        }
+        fs::write(target, new_content)?;
     }
 
     Ok(missing_snippets)
@@ -1104,14 +1114,18 @@ fn build_settings(opt: Args) -> SnippextResult<SnippextSettings> {
         snippet_sources.push(SnippetSource::Url { url: url_source });
     }
 
-    // might be a better way to do this but works for now
-    let sources_json = serde_json::to_string(&json!({
-        "sources": snippet_sources
-    }))?;
-    builder = builder.add_source(config::File::from_str(
-        sources_json.as_str(),
-        FileFormat::Json,
-    ));
+    // Sources given on the command line replace the config file's; none given leaves them as
+    // they are (an empty list here would replace them with nothing).
+    if !snippet_sources.is_empty() {
+        // might be a better way to do this but works for now
+        let sources_json = serde_json::to_string(&json!({
+            "sources": snippet_sources
+        }))?;
+        builder = builder.add_source(config::File::from_str(
+            sources_json.as_str(),
+            FileFormat::Json,
+        ));
+    }
 
     let settings: SnippextSettings = builder.build()?.try_deserialize()?;
 
@@ -1123,6 +1137,7 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
 
+    use clap::Parser;
     use indexmap::IndexMap;
     use tempfile::tempdir;
     use tracing_test::traced_test;
@@ -1228,6 +1243,44 @@ mod tests {
         // cli arg overrides env
         assert_eq!(Some("txt".into()), settings.output_extension);
         assert_eq!(true, settings.omit_source_links);
+    }
+
+    #[test]
+    fn config_sources_are_kept_without_cli_sources() {
+        let opt =
+            Args::try_parse_from(["snippext", "--config", "./tests/custom_snippext.yaml"]).unwrap();
+        let settings = super::build_settings(opt).unwrap();
+        assert_eq!(1, settings.sources.len());
+        match &settings.sources[0] {
+            SnippetSource::Local { files } => assert_eq!(&vec![String::from("**")], files),
+            other => panic!("expected the config's local source, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn cli_sources_replace_config_sources() {
+        let opt = Args::try_parse_from([
+            "snippext",
+            "--config",
+            "./tests/custom_snippext.yaml",
+            "--sources",
+            "./tests/samples/*",
+        ])
+        .unwrap();
+        let settings = super::build_settings(opt).unwrap();
+        match &settings.sources[..] {
+            [SnippetSource::Local { files }] => {
+                assert_eq!(&vec![String::from("./tests/samples/*")], files)
+            }
+            other => panic!("expected the command line's local source, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn targets_may_come_from_the_config_file_only() {
+        // Neither `--targets` nor `--output-dir`: the config file says which, and validation
+        // after merging reports it when it doesn't.
+        assert!(Args::try_parse_from(["snippext", "--config", "snippext.yaml"]).is_ok());
     }
 
     // https://users.rust-lang.org/t/whats-the-rust-way-to-unit-test-for-an-error/23677/2
@@ -1546,7 +1599,8 @@ fn main() {
 
 <!-- snippet::start fn_1 -->
 some content
-<!-- snippet::end -->"#;
+<!-- snippet::end -->
+"#;
         assert_eq!(expected, actual);
     }
 
@@ -1594,7 +1648,8 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-<!-- snippet::end -->"#;
+<!-- snippet::end -->
+"#;
         assert_eq!(expected, actual);
     }
 
@@ -1642,7 +1697,8 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-<!-- snippet::end -->"#;
+<!-- snippet::end -->
+"#;
         assert_eq!(expected, actual);
     }
 

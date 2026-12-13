@@ -6,7 +6,7 @@ use snippext::cmd::extract::extract;
 use snippext::constants::{DEFAULT_SNIPPEXT_CONFIG, DEFAULT_TEMPLATE, DEFAULT_TEMPLATE_IDENTIFIER};
 use snippext::error::SnippextError;
 use snippext::settings::SnippextSettings;
-use snippext::types::{LinkFormat, SnippetSource};
+use snippext::types::{LinkFormat, MissingSnippetsBehavior, SnippetSource};
 use tempfile::tempdir;
 use tracing_test::traced_test;
 use walkdir::WalkDir;
@@ -381,7 +381,8 @@ fn main() {
 fn sample_fn_1() {
 
 }
-<!-- snippet::end -->"#;
+<!-- snippet::end -->
+"#;
     assert_eq!(expected, actual);
 }
 
@@ -418,7 +419,8 @@ fn main() {
 
 <!-- snippet::start fn_1 -->
 some content
-<!-- snippet::end -->"#;
+<!-- snippet::end -->
+"#;
     assert_eq!(expected, actual);
 }
 
@@ -487,7 +489,8 @@ fn main() {
     println!("printing...")
 }
 ```
-<!-- snippet::end -->"#;
+<!-- snippet::end -->
+"#;
     assert_eq!(expected, actual);
 }
 
@@ -524,7 +527,8 @@ fn main() {
     println!("printing...")
 }
 ```
-<!-- snippet::end -->"#;
+<!-- snippet::end -->
+"#;
     assert_eq!(expected, actual);
 }
 
@@ -566,7 +570,8 @@ fn main() {
     println!("printing...")
 }
 ```
-<!-- snippet::end -->"#;
+<!-- snippet::end -->
+"#;
     assert_eq!(expected, actual);
 }
 
@@ -926,7 +931,8 @@ fn main() {
     println!("printing...")
 }
 ```
-<!-- snippet::end -->"#;
+<!-- snippet::end -->
+"#;
     assert_eq!(expected, actual);
 }
 
@@ -989,4 +995,92 @@ puts "Hello, Ruby!"
 ```
 "#;
     assert_eq!(expected, actual);
+}
+
+/// Extracts `sources` into a copy of `tests/targets/target.md` whose text is `content`, and
+/// returns the result and the copy's new text.
+fn extract_into_target(
+    content: &str,
+    sources: &str,
+    behavior: MissingSnippetsBehavior,
+) -> (Result<(), SnippextError>, String) {
+    let dir = tempdir().unwrap();
+    let target = Path::new(&dir.path()).join("target.md");
+    fs::write(&target, content).unwrap();
+    let result = extract(SnippextSettings {
+        templates: IndexMap::from([(
+            DEFAULT_TEMPLATE_IDENTIFIER.to_string(),
+            String::from("{{snippet}}"),
+        )]),
+        sources: vec![SnippetSource::Local {
+            files: vec![String::from(sources)],
+        }],
+        targets: Some(vec![target.to_string_lossy().to_string()]),
+        missing_snippets_behavior: behavior,
+        ..Default::default()
+    });
+    (result, fs::read_to_string(&target).unwrap())
+}
+
+#[test]
+fn fail_behavior_succeeds_when_no_snippet_is_missing() {
+    let content = fs::read_to_string("./tests/targets/target.md").unwrap();
+    let (result, _) =
+        extract_into_target(&content, "./tests/samples/*", MissingSnippetsBehavior::Fail);
+    assert!(result.is_ok(), "{result:?}");
+}
+
+#[test]
+fn fail_behavior_fails_when_a_snippet_is_missing() {
+    let content = fs::read_to_string("./tests/targets/target.md").unwrap();
+    let (result, _) = extract_into_target(
+        &content,
+        "./tests/samples/main.rs",
+        MissingSnippetsBehavior::Fail,
+    );
+    match result {
+        Err(SnippextError::MissingSnippetsError(missing)) => {
+            let keys: Vec<&str> = missing.iter().map(|m| m.key.as_str()).collect();
+            assert_eq!(keys, ["fn_1"]);
+        }
+        other => panic!("expected MissingSnippetsError, got {other:?}"),
+    }
+}
+
+#[test]
+fn should_keep_final_newline_and_extract_again_unchanged() {
+    let content = fs::read_to_string("./tests/targets/target.md").unwrap();
+    assert!(content.ends_with('\n'));
+    let (_, first) =
+        extract_into_target(&content, "./tests/samples/*", MissingSnippetsBehavior::Fail);
+    assert!(first.ends_with("<!-- snippet::end -->\n"), "{first:?}");
+    let (_, second) =
+        extract_into_target(&first, "./tests/samples/*", MissingSnippetsBehavior::Fail);
+    assert_eq!(first, second);
+}
+
+#[test]
+fn should_keep_crlf_line_endings() {
+    let content = fs::read_to_string("./tests/targets/target.md")
+        .unwrap()
+        .replace('\n', "\r\n");
+    let (_, actual) =
+        extract_into_target(&content, "./tests/samples/*", MissingSnippetsBehavior::Fail);
+    assert!(actual.ends_with("<!-- snippet::end -->\r\n"), "{actual:?}");
+    assert_eq!(
+        actual.matches('\n').count(),
+        actual.matches("\r\n").count(),
+        "{actual:?}"
+    );
+}
+
+#[test]
+fn should_not_add_a_final_newline() {
+    let content = fs::read_to_string("./tests/targets/target.md").unwrap();
+    let (_, actual) = extract_into_target(
+        content.trim_end(),
+        "./tests/samples/*",
+        MissingSnippetsBehavior::Fail,
+    );
+    assert!(actual.ends_with("<!-- snippet::end -->"), "{actual:?}");
 }
