@@ -155,7 +155,7 @@ mod tests {
     fn clear_target() {
         let mut target = NamedTempFile::new().unwrap();
         target
-            .write(
+            .write_all(
                 r#"# Some content
 # snippet::foo
 foo
@@ -189,7 +189,7 @@ More content
     fn delete_target() {
         let mut target = NamedTempFile::new().unwrap();
         target
-            .write(
+            .write_all(
                 r#"# Some content
 # snippet::foo
 foo
@@ -221,7 +221,7 @@ More content
     fn clear_target_starting_with_snippet() {
         let mut target = NamedTempFile::new().unwrap();
         target
-            .write(
+            .write_all(
                 r#"# snippet::foo
 # end::foo
 "#
@@ -259,7 +259,7 @@ More content
                 assert_eq!(2, failures.len());
                 assert_eq!(
                     String::from("start must not be empty"),
-                    failures.get(0).unwrap().to_string()
+                    failures.first().unwrap().to_string()
                 );
                 assert_eq!(
                     String::from("end must not be empty"),

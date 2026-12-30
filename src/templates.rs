@@ -170,7 +170,7 @@ fn get_template<'a>(
             )))
         };
     }
-    return if let Some(template_identifier) = data.get(SNIPPEXT_TEMPLATE_ATTRIBUTE) {
+    if let Some(template_identifier) = data.get(SNIPPEXT_TEMPLATE_ATTRIBUTE) {
         match template_identifier {
             Value::String(identifier) => {
                 if let Some(template) = snippext_settings.templates.get(identifier) {
@@ -192,7 +192,7 @@ fn get_template<'a>(
             .templates
             .iter()
             .find(|t| t.0 == DEFAULT_TEMPLATE_IDENTIFIER);
-        return if let Some(template) = default_template {
+        if let Some(template) = default_template {
             Ok(template.1)
         } else {
             // we validate that we should always have one default template
@@ -200,6 +200,6 @@ fn get_template<'a>(
             Err(SnippextError::TemplateNotFound(String::from(
                 "No default template found",
             )))
-        };
-    };
+        }
+    }
 }

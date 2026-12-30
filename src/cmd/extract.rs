@@ -478,7 +478,7 @@ fn extract_snippets(
                     .file_stem()
                     .ok_or(SnippextError::GeneralError(format!(
                         "Could not get repository name from {}",
-                        &repository
+                        repository
                     )))?;
             let download_dir = get_download_directory()?.join(repo_name);
 
@@ -791,9 +791,9 @@ fn extract_snippets_from_file(
         let snippet = state.pop().unwrap();
         return Err(SnippextError::GeneralError(format!(
             "Snippet '{}' was not closed in file {} starting at line {}",
-            &snippet.key,
-            &source_file.relative_path.to_string_lossy(),
-            &snippet.start_line
+            snippet.key,
+            source_file.relative_path.to_string_lossy(),
+            snippet.start_line
         )));
     }
 
@@ -1186,7 +1186,7 @@ mod tests {
         assert_eq!(Some(vec![String::from("README.md")]), settings.targets);
 
         assert_eq!(1, settings.sources.len());
-        let source = settings.sources.get(0).unwrap();
+        let source = settings.sources.first().unwrap();
         match source {
             SnippetSource::Git {
                 repository: url,
@@ -1242,7 +1242,7 @@ mod tests {
         );
         // cli arg overrides env
         assert_eq!(Some("txt".into()), settings.output_extension);
-        assert_eq!(true, settings.omit_source_links);
+        assert!(settings.omit_source_links);
     }
 
     #[test]
@@ -1368,7 +1368,7 @@ mod tests {
                 assert_eq!(1, failures.len());
                 assert_eq!(
                     String::from("templates must not be empty"),
-                    failures.get(0).unwrap().to_string()
+                    failures.first().unwrap().to_string()
                 );
             }
             _ => {
@@ -1399,7 +1399,7 @@ mod tests {
                 assert_eq!(1, failures.len());
                 assert_eq!(
                     String::from("Must have one template named 'default'"),
-                    failures.get(0).unwrap().to_string()
+                    failures.first().unwrap().to_string()
                 );
             }
             _ => {
@@ -1428,7 +1428,7 @@ mod tests {
                 assert_eq!(1, failures.len());
                 assert_eq!(
                     String::from("sources must not be empty"),
-                    failures.get(0).unwrap().to_string()
+                    failures.first().unwrap().to_string()
                 );
             }
             _ => {
@@ -1458,7 +1458,7 @@ mod tests {
                 assert_eq!(1, failures.len());
                 assert_eq!(
                     String::from("sources[0].files must not be empty"),
-                    failures.get(0).unwrap().to_string()
+                    failures.first().unwrap().to_string()
                 );
             }
             _ => {
@@ -1491,7 +1491,7 @@ mod tests {
             SnippextError::MissingSnippetsError(missing_snippets) => {
                 assert_eq!(1, missing_snippets.len());
 
-                let missing = missing_snippets.get(0).unwrap();
+                let missing = missing_snippets.first().unwrap();
                 assert_eq!("main", missing.key);
                 assert_eq!(
                     "tests/targets/specify_template.md",
@@ -1533,7 +1533,7 @@ mod tests {
             SnippextError::MissingSnippetsError(missing_snippets) => {
                 assert_eq!(1, missing_snippets.len());
 
-                let missing = missing_snippets.get(0).unwrap();
+                let missing = missing_snippets.first().unwrap();
                 assert_eq!("fn_1", missing.key);
                 assert_eq!(target.to_string_lossy(), missing.path.to_string_lossy());
                 assert_eq!(6, missing.line_number);
@@ -1704,8 +1704,7 @@ SOFTWARE.
 
     #[test]
     fn local_source_link_without_prefix() {
-        let source_link =
-            SourceLink::new_local("src/main.rs".into(), None, Some(LinkFormat::GitHub));
+        let source_link = SourceLink::new_local("src/main.rs", None, Some(LinkFormat::GitHub));
 
         let source_link_str = source_link.append_lines(1, 10);
 
@@ -1714,7 +1713,7 @@ SOFTWARE.
 
     #[test]
     fn local_source_without_link_format_should_return_path() {
-        let source_link = SourceLink::new_local("src/main.rs".into(), None, None);
+        let source_link = SourceLink::new_local("src/main.rs", None, None);
 
         let source_link_str = source_link.append_lines(1, 10);
         assert_eq!("src/main.rs", source_link_str);
@@ -1723,7 +1722,7 @@ SOFTWARE.
     #[test]
     fn local_source_link_with_prefix() {
         let source_link = SourceLink::new_local(
-            "src/main.rs".into(),
+            "src/main.rs",
             Some("https://github.com/doctavious/snippext/blob/main/"),
             Some(LinkFormat::GitHub),
         );

@@ -35,44 +35,6 @@ pub(crate) fn unindent_bytes(s: &[u8]) -> Vec<u8> {
     result
 }
 
-pub(crate) trait Unindent {
-    type Output;
-
-    fn unindent(&self) -> Self::Output;
-}
-
-impl Unindent for str {
-    type Output = String;
-
-    fn unindent(&self) -> Self::Output {
-        unindent(self)
-    }
-}
-
-impl Unindent for String {
-    type Output = String;
-
-    fn unindent(&self) -> Self::Output {
-        unindent(self)
-    }
-}
-
-impl Unindent for [u8] {
-    type Output = Vec<u8>;
-
-    fn unindent(&self) -> Self::Output {
-        unindent_bytes(self)
-    }
-}
-
-impl<'a, T: ?Sized + Unindent> Unindent for &'a T {
-    type Output = T::Output;
-
-    fn unindent(&self) -> Self::Output {
-        (**self).unindent()
-    }
-}
-
 // Number of leading spaces in the line, or None if the line is entirely spaces.
 pub(crate) fn count_spaces(line: &[u8]) -> Option<usize> {
     for (i, ch) in line.iter().enumerate() {
@@ -89,11 +51,11 @@ pub(crate) fn count_spaces_string<S: AsRef<str>>(line: S) -> Option<usize> {
 
 // Based on core::str::StrExt.
 trait BytesExt {
-    fn lines(&self) -> Lines;
+    fn lines(&self) -> Lines<'_>;
 }
 
 impl BytesExt for [u8] {
-    fn lines(&self) -> Lines {
+    fn lines(&self) -> Lines<'_> {
         fn is_newline(b: &u8) -> bool {
             *b == b'\n'
         }

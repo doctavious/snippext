@@ -167,7 +167,7 @@ impl SnippetCommentCache {
     }
 
     // would prefer to return & or Ref instead of RefMut but doesn't look like that's an option
-    pub fn get(&self, extension: String) -> RefMut<SnippextComments> {
+    pub fn get(&self, extension: String) -> RefMut<'_, SnippextComments> {
         RefMut::map(self.inner.borrow_mut(), |map| {
             map.entry(extension.clone())
                 .or_insert(SnippextComments::new(

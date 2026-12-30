@@ -195,14 +195,18 @@ fn should_error_when_snippet_is_not_closed() {
             String::from("{{snippet}}"),
         )]),
         sources: vec![SnippetSource::Local {
-            files: vec![String::from("./tests/snippet_left_open.rs")],
+            files: vec![String::from("./tests/invalid_samples/snippet_left_open.rs")],
         }],
         output_dir: Some(dir.path().to_string_lossy().to_string()),
         output_extension: Some(String::from("md")),
         ..Default::default()
     });
 
-    assert!(result.is_err());
+    let error = result.unwrap_err();
+    assert!(
+        error.to_string().contains("was not closed"),
+        "unexpected error: {error}"
+    );
 }
 
 #[test]
@@ -626,7 +630,6 @@ fn should_support_files_with_no_snippets() {
 
     let files: Vec<PathBuf> = fs::read_dir(&dir)
         .unwrap()
-        .into_iter()
         .filter(|r| r.is_ok())
         .map(|r| r.unwrap().path())
         .filter(|r| r.is_dir())
@@ -683,7 +686,6 @@ fn glob_returns_no_files() {
 
     let files: Vec<PathBuf> = fs::read_dir(&dir)
         .unwrap()
-        .into_iter()
         .filter(|r| r.is_ok())
         .map(|r| r.unwrap().path())
         .filter(|r| r.is_dir())
